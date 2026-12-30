@@ -7,7 +7,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from PyQt6.QtCore import QPointF, QRectF, QSettings, QSize, Qt, QTimer
+from PyQt6.QtCore import QPoint, QPointF, QRect, QRectF, QSettings, QSize, Qt, QTimer
 from PyQt6.QtGui import QAction, QActionGroup, QColor, QIcon, QImage, QKeySequence, QPainter, QPainterPath, QPen, QPolygonF
 from PyQt6.QtWidgets import QApplication, QMenu, QWidget
 
@@ -143,6 +143,14 @@ class LedClock(QWidget):
         self._action("Quit", self.close, ["Q", "Ctrl+Q"])
 
         self.resize(self.settings.value("size", self.size_for_width(640), type=QSize))
+        self.restore_position()
+
+        # Save shortly after the window stops moving, so that the position
+        # survives a logout or shutdown as well as a normal quit.
+        self.save_timer = QTimer(self)
+        self.save_timer.setSingleShot(True)
+        self.save_timer.setInterval(500)
+        self.save_timer.timeout.connect(self.save_geometry)
 
         self.timer = QTimer(self)
         self.timer.setSingleShot(True)
@@ -222,6 +230,21 @@ class LedClock(QWidget):
                 size = self.size_for_width(size.width() * limit.height() / size.height())
         self.resize(size)
 
+    def save_geometry(self):
+        if self.isVisible() and not (self.isFullScreen() or self.isMaximized()):
+            self.settings.setValue("size", self.size())
+            self.settings.setValue("position", self.pos())
+
+    def restore_position(self):
+        position = self.settings.value("position")
+        if not isinstance(position, QPoint):
+            return
+        # Ignore a position that is now off screen, such as on a monitor that
+        # has been unplugged, and let the desktop place the window instead.
+        center = QRect(position, self.size()).center()
+        if any(screen.geometry().contains(center) for screen in QApplication.screens()):
+            self.move(position)
+
     def larger(self):
         self.scale_window(STEP)
 
@@ -234,7 +257,7 @@ class LedClock(QWidget):
             # Let the window manager finish leaving fullscreen first.
             QTimer.singleShot(200, self.apply_window_flags)
         else:
-            self.settings.setValue("size", self.size())
+            self.save_geometry()
             self.showFullScreen()
 
     # --- options ---
@@ -384,9 +407,15 @@ class LedClock(QWidget):
         self.menu.popup(event.globalPos())
 
     def closeEvent(self, event):
-        if not (self.isFullScreen() or self.isMaximized()):
-            self.settings.setValue("size", self.size())
+        self.save_timer.stop()
+        self.save_geometry()
         super().closeEvent(event)
+
+    def moveEvent(self, event):
+        self.save_timer.start()
+
+    def resizeEvent(self, event):
+        self.save_timer.start()
 
     def paintEvent(self, event):
         now = datetime.now()

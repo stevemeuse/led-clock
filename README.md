@@ -83,7 +83,7 @@ The right-click menu has all of these too. With the title bar off, drag anywhere
 
 In 12-hour mode, the dot at the lower right lights up for PM.
 
-Your size and settings are remembered between launches.
+Your window size, position and settings are remembered between launches.
 
 ## Tested on
 
