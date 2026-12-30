@@ -2,7 +2,18 @@
 
 A simple desktop clock for Linux: red seven-segment LED digits on a black background, showing your local system time.
 
-![LED Clock](screenshot.png)
+![24-hour time with seconds](screenshots/24-hour-seconds.png)
+
+## Screenshots
+
+| | With seconds | Without seconds |
+|---|---|---|
+| **24-hour** | ![24-hour time with seconds](screenshots/24-hour-seconds.png) | ![24-hour time without seconds](screenshots/24-hour.png) |
+| **12-hour** | ![12-hour time with seconds and the PM dot lit](screenshots/12-hour-seconds.png) | ![12-hour time without seconds and the PM dot lit](screenshots/12-hour.png) |
+
+Fullscreen:
+
+![The clock filling a whole screen](screenshots/fullscreen.png)
 
 ## Install
 
