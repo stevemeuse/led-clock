@@ -3,6 +3,7 @@
 # Copyright (C) 2026 stevemeuse
 """A desktop clock in red LED, VFD or nixie tube style. Shows local system time."""
 import array
+import contextlib
 import math
 import signal
 import sys
@@ -14,6 +15,11 @@ from PyQt6.QtCore import (QPoint, QPointF, QProcess, QRect, QRectF, QSettings, Q
                           QTemporaryDir, QTimer)
 from PyQt6.QtGui import QAction, QActionGroup, QColor, QIcon, QImage, QKeySequence, QLinearGradient, QPainter, QPainterPath, QPen, QPolygonF
 from PyQt6.QtWidgets import QApplication, QMenu, QWidget
+
+try:
+    import winsound  # Windows only
+except ImportError:
+    winsound = None
 
 BACKGROUND = QColor("#000000")
 LIT = QColor("#ff1a0d")
@@ -161,7 +167,8 @@ UPRIGHT_STYLES = DOT_STYLES + ("nixie",)
 # one second long that starts exactly on the hour.
 SIGNAL_START = 51  # seconds past the 59th minute
 SIGNAL_TONE, SIGNAL_RATE, SIGNAL_VOLUME = 1000, 48000, 0.4
-SOUND_PLAYERS = ("pw-play", "paplay", "aplay")
+# Programs that can play the signal. Windows uses winsound instead.
+SOUND_PLAYERS = ("afplay",) if sys.platform == "darwin" else ("pw-play", "paplay", "aplay")
 
 
 def write_time_signal(path):
@@ -220,7 +227,7 @@ class LedClock(QWidget):
         self.menu.addSeparator()
         hourly = self._action("Hourly time signal", self.set_hourly_signal, ["H"], self.hourly_signal)
         test = self._action("Play time signal now", self.play_signal, [])
-        if not self.sound_player:
+        if not (winsound or self.sound_player):
             for action in (hourly, test):
                 action.setEnabled(False)
                 action.setText(action.text() + " (needs " + ", ".join(SOUND_PLAYERS) + ")")
@@ -302,16 +309,24 @@ class LedClock(QWidget):
             self.stop_signal()
 
     def play_signal(self):
-        if not self.sound_player:
+        if not (winsound or self.sound_player):
             return
         self.stop_signal()
         if self.sound_dir is None:
             self.sound_dir = QTemporaryDir()  # deleted when the clock quits
             write_time_signal(self.sound_dir.filePath("signal.wav"))
-        self.sound.start(self.sound_player, [self.sound_dir.filePath("signal.wav")])
+        path = self.sound_dir.filePath("signal.wav")
+        if winsound:
+            with contextlib.suppress(RuntimeError):  # no sound device
+                winsound.PlaySound(path, winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
+        else:
+            self.sound.start(self.sound_player, [path])
 
     def stop_signal(self):
-        if self.sound.state() != QProcess.ProcessState.NotRunning:
+        if winsound:
+            with contextlib.suppress(RuntimeError):
+                winsound.PlaySound(None, 0)
+        elif self.sound.state() != QProcess.ProcessState.NotRunning:
             self.sound.kill()
             self.sound.waitForFinished(500)
 
@@ -769,6 +784,8 @@ def main():
     app.setDesktopFileName("led-clock")
     app.setWindowIcon(QIcon(str(Path(__file__).resolve().with_name("led-clock.png"))))
     clock = LedClock()
+    if sys.argv[1:2] == ["--screenshot"] and len(sys.argv) == 3:  # used to test the packages
+        sys.exit(0 if clock.grab().save(sys.argv[2]) else 1)
     clock.show()
     sys.exit(app.exec())
 
