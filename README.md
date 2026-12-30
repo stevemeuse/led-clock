@@ -44,3 +44,7 @@ Your size and settings are remembered between launches.
 ## Tested on
 
 The Cinnamon desktop on X11. Other desktops and Wayland are untested.
+
+## License
+
+Copyright (C) 2026 stevemeuse. Licensed under the [GNU General Public License v3.0](LICENSE) or later.

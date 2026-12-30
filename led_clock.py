@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 stevemeuse
 """A red seven-segment LED clock on a black background. Shows local system time."""
 import signal
 import sys
