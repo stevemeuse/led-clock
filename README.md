@@ -29,13 +29,31 @@ Fullscreen:
 
 ## Install
 
-You need Python 3 and PyQt6. On Debian, Ubuntu or Linux Mint:
+Download the package for your system from the [latest release](https://github.com/stevemeuse/led-clock/releases/latest), then install it from the folder you downloaded it to. PyQt6 is installed automatically.
+
+**Debian, Ubuntu, Linux Mint:**
 
 ```sh
-sudo apt install python3-pyqt6
+sudo apt install ./led-clock_*_all.deb
 ```
 
-Then:
+**Fedora:**
+
+```sh
+sudo dnf install ./led-clock-*.noarch.rpm
+```
+
+**openSUSE:**
+
+```sh
+sudo zypper install --allow-unsigned-rpm ./led-clock-*.noarch.rpm
+```
+
+Then open **LED Clock** from your applications menu, or run `led-clock`.
+
+### From source
+
+You need Python 3 and PyQt6 (`python3-pyqt6` on Debian, Ubuntu, Mint and Fedora).
 
 ```sh
 git clone https://github.com/stevemeuse/led-clock.git
@@ -70,6 +88,14 @@ Your size and settings are remembered between launches.
 ## Tested on
 
 The Cinnamon desktop on X11. Other desktops and Wayland are untested.
+
+## Building the packages
+
+```sh
+packaging/build.sh 1.0.0
+```
+
+This needs `dpkg-deb` and `rpmbuild`, and puts both packages in `dist/`.
 
 ## License
 

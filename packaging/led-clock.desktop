@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=LED Clock
+Comment=Desktop clock in LED and VFD styles
+Exec=led-clock
+Icon=led-clock
+Terminal=false
+Categories=Utility;Clock;
+Keywords=time;led;vfd;clock;
+StartupWMClass=led-clock
