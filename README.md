@@ -1,0 +1,46 @@
+# LED Clock
+
+A simple desktop clock for Linux: red seven-segment LED digits on a black background, showing your local system time.
+
+![LED Clock](screenshot.png)
+
+## Install
+
+You need Python 3 and PyQt6. On Debian, Ubuntu or Linux Mint:
+
+```sh
+sudo apt install python3-pyqt6
+```
+
+Then:
+
+```sh
+git clone https://github.com/stevemeuse/led-clock.git
+cd led-clock
+./install.sh
+```
+
+This adds **LED Clock** to your applications menu. The menu entry points to this folder, so run `./install.sh` again if you move it. To remove the entry, run `./install.sh --uninstall`.
+
+You can also run it directly with `python3 led_clock.py`.
+
+## Controls
+
+| Action | How |
+|---|---|
+| Resize | `+` / `-`, up / down arrows, scroll wheel, or drag the window edge |
+| Fullscreen | `F`, `F11` or double-click; `Esc` exits |
+| Show or hide seconds | `S` |
+| 12-hour or 24-hour time | `T` |
+| Title bar on or off | `B` |
+| Quit | `Q` |
+
+The right-click menu has all of these too. With the title bar off, drag anywhere on the clock to move it.
+
+In 12-hour mode, the dot at the lower right lights up for PM.
+
+Your size and settings are remembered between launches.
+
+## Tested on
+
+The Cinnamon desktop on X11. Other desktops and Wayland are untested.
