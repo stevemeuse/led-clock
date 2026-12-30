@@ -1,19 +1,23 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 stevemeuse
-"""A red seven-segment LED clock on a black background. Shows local system time."""
+"""A desktop clock in red LED, VFD segment or VFD dot matrix style. Shows local system time."""
 import signal
 import sys
 from datetime import datetime
 from pathlib import Path
 
 from PyQt6.QtCore import QPointF, QRectF, QSettings, QSize, Qt, QTimer
-from PyQt6.QtGui import QAction, QColor, QIcon, QKeySequence, QPainter, QPolygonF
+from PyQt6.QtGui import QAction, QActionGroup, QColor, QIcon, QImage, QKeySequence, QPainter, QPainterPath, QPen, QPolygonF
 from PyQt6.QtWidgets import QApplication, QMenu, QWidget
 
 BACKGROUND = QColor("#000000")
 LIT = QColor("#ff1a0d")
 UNLIT = QColor("#1c0200")  # faint "off" segments, like a real display
+VFD_LIT = QColor("#5cffe0")
+VFD_UNLIT = QColor("#031513")
+VFD_GLOW = QColor("#00c8b4")
+GLOW_STRENGTH = 0.55  # 0 is no glow, 1 is strong
 
 # All geometry is in abstract units and scaled to fit the window.
 DIGIT_W, DIGIT_H, THICK = 10.0, 18.0, 2.0
@@ -30,6 +34,7 @@ SEGMENTS = {
 
 STEP = 1.15
 MIN_WIDTH = 120
+CORNER_RADIUS = 7  # pixels
 EDGE = 8  # pixels at the border that resize the window when it has no title bar
 
 
@@ -54,6 +59,55 @@ SHAPES = {
 }
 
 
+def _vfd_shapes():
+    """Thinner, flat-ended segments with mitred corners, as printed in VFD tubes."""
+    w, h, t, g = DIGIT_W, DIGIT_H, 1.6, 0.2
+    m, half = h / 2, t / 2
+    top = [(g, 0), (w - g, 0), (w - t - g, t), (t + g, t)]
+    upper_left = [(0, g), (t, t + g), (t, m - half - g), (0, m - g)]
+    middle = [(g, m), (t + g, m - half), (w - t - g, m - half),
+              (w - g, m), (w - t - g, m + half), (t + g, m + half)]
+
+    def shape(pts, flip_x=False, flip_y=False):
+        return QPolygonF([QPointF(w - x if flip_x else x, h - y if flip_y else y)
+                          for x, y in pts])
+
+    return {
+        "a": shape(top), "d": shape(top, flip_y=True), "g": shape(middle),
+        "f": shape(upper_left), "b": shape(upper_left, flip_x=True),
+        "e": shape(upper_left, flip_y=True), "c": shape(upper_left, True, True),
+    }
+
+
+VFD_SHAPES = _vfd_shapes()
+
+# Classic 5x7 character patterns for the dot matrix style, one string per row.
+DOT_FONT = {
+    "0": "01110 10001 10011 10101 11001 10001 01110",
+    "1": "00100 01100 00100 00100 00100 00100 01110",
+    "2": "01110 10001 00001 00010 00100 01000 11111",
+    "3": "11111 00010 00100 00010 00001 10001 01110",
+    "4": "00010 00110 01010 10010 11111 00010 00010",
+    "5": "11111 10000 11110 00001 00001 10001 01110",
+    "6": "00110 01000 10000 11110 10001 10001 01110",
+    "7": "11111 00001 00010 00100 01000 01000 01000",
+    "8": "01110 10001 10001 01110 10001 10001 01110",
+    "9": "01110 10001 10001 01111 00001 00010 01100",
+    " ": "00000 00000 00000 00000 00000 00000 00000",
+}
+DOT_GAP = 0.4
+DOT_W = (DIGIT_W + DOT_GAP) / 5 - DOT_GAP
+DOT_H = (DIGIT_H + DOT_GAP) / 7 - DOT_GAP
+
+STYLES = {
+    "led": "Red LED",
+    "vfd": "VFD segments",
+    "vfd-dots": "VFD dot matrix",
+    "vfd-round": "VFD dot matrix, round",
+}
+DOT_STYLES = ("vfd-dots", "vfd-round")
+
+
 class LedClock(QWidget):
     def __init__(self):
         super().__init__()
@@ -61,8 +115,13 @@ class LedClock(QWidget):
         self.settings = QSettings("led-clock", "led-clock")
         self.show_seconds = self.settings.value("seconds", True, type=bool)
         self.use_24h = self.settings.value("24h", True, type=bool)
+        self.style_name = self.settings.value("style", "led")
+        if self.style_name not in STYLES:
+            self.style_name = "led"
         self.title_bar = self.settings.value("title_bar", True, type=bool)
-        self.setWindowFlag(Qt.WindowType.FramelessWindowHint, not self.title_bar)
+        self.on_top = self.settings.value("on_top", False, type=bool)
+        self.setWindowFlags(self.wanted_flags())
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)  # for round corners
         self.setMinimumSize(MIN_WIDTH, 40)
         self.setMouseTracking(True)  # for the resize cursor near the edges
         self.press_pos = None
@@ -75,6 +134,8 @@ class LedClock(QWidget):
         self._action("Show seconds", self.set_seconds, ["S"], self.show_seconds)
         self._action("24-hour time", self.set_24h, ["T"], self.use_24h)
         self._action("Title bar", self.set_title_bar, ["B"], self.title_bar)
+        self._action("Always on top", self.set_on_top, ["A"], self.on_top)
+        self._style_menu()
         self.menu.addSeparator()
         self._action("Quit", self.close, ["Q", "Ctrl+Q"])
 
@@ -86,7 +147,7 @@ class LedClock(QWidget):
         self.timer.timeout.connect(self.tick)
         self.tick()
 
-    def _action(self, text, slot, keys, checked=None):
+    def _action(self, text, slot, keys, checked=None, menu=None):
         action = QAction(text, self)
         action.setShortcuts([QKeySequence(k) for k in keys])
         if checked is not None:
@@ -96,7 +157,21 @@ class LedClock(QWidget):
         else:
             action.triggered.connect(lambda _=False: slot())
         self.addAction(action)
-        self.menu.addAction(action)
+        (menu or self.menu).addAction(action)
+
+    def _style_menu(self):
+        menu = self.menu.addMenu("Style")
+        group = QActionGroup(self)
+        self.style_actions = {}
+        for name, label in STYLES.items():
+            action = group.addAction(label)
+            action.setCheckable(True)
+            action.setChecked(name == self.style_name)
+            action.triggered.connect(lambda _=False, n=name: self.set_style(n))
+            menu.addAction(action)
+            self.style_actions[name] = action
+        menu.addSeparator()
+        self._action("Next style", self.next_style, ["V"], menu=menu)
 
     # --- time ---
     def tick(self):
@@ -145,7 +220,7 @@ class LedClock(QWidget):
         if self.isFullScreen():
             self.showNormal()
             # Let the window manager finish leaving fullscreen first.
-            QTimer.singleShot(200, self.apply_title_bar)
+            QTimer.singleShot(200, self.apply_window_flags)
         else:
             self.settings.setValue("size", self.size())
             self.showFullScreen()
@@ -165,23 +240,45 @@ class LedClock(QWidget):
         self.scale_window((self.content_size()[0] + 2 * MARGIN) / before)
         self.update()
 
+    def set_style(self, name):
+        self.style_name = name
+        self.style_actions[name].setChecked(True)
+        self.settings.setValue("style", name)
+        self.update()
+
+    def next_style(self):
+        names = list(STYLES)
+        self.set_style(names[(names.index(self.style_name) + 1) % len(names)])
+
     def set_title_bar(self, on):
         self.title_bar = on
         self.settings.setValue("title_bar", on)
-        # In fullscreen there is no title bar anyway; apply it on the way out.
-        if not self.isFullScreen():
-            self.apply_title_bar()
+        self.apply_window_flags()
 
-    def apply_title_bar(self):
-        hint = Qt.WindowType.FramelessWindowHint
-        if bool(self.windowFlags() & hint) != self.title_bar:
-            return  # already as requested
+    def set_on_top(self, on):
+        self.on_top = on
+        self.settings.setValue("on_top", on)
+        self.apply_window_flags()
+
+    def wanted_flags(self):
+        flags = Qt.WindowType.Window
+        if not self.title_bar:
+            flags |= Qt.WindowType.FramelessWindowHint
+        if self.on_top:
+            flags |= Qt.WindowType.WindowStaysOnTopHint
+        return flags
+
+    def apply_window_flags(self):
+        # Neither option matters in fullscreen; they are applied on the way out.
+        changeable = Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint
+        if self.isFullScreen() or self.windowFlags() & changeable == self.wanted_flags() & changeable:
+            return
         spot, size, maximized = self.geometry().topLeft(), self.size(), self.isMaximized()
         self.unsetCursor()
         # Recreate the native window: just changing the flag leaves Qt with
         # stale title bar dimensions on X11.
         self.hide()
-        self.setWindowFlag(hint, not self.title_bar)
+        self.setWindowFlags(self.wanted_flags())
         self.destroy()
         self.create()
         if maximized:
@@ -273,31 +370,150 @@ class LedClock(QWidget):
         now = datetime.now()
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.fillRect(self.rect(), BACKGROUND)
+        p.fillPath(self.window_shape(), BACKGROUND)
         p.setPen(Qt.PenStyle.NoPen)
 
         w, h = self.content_size()
         scale = min(self.width() / (w + 2 * MARGIN), self.height() / (h + 2 * MARGIN))
         p.translate((self.width() - w * scale) / 2, (self.height() - h * scale) / 2)
         p.scale(scale, scale)
-        p.translate(DIGIT_H * SLANT, 0)
-        p.shear(-SLANT, 0)
+        if self.style_name in DOT_STYLES:  # dot matrix characters stand upright
+            p.translate(DIGIT_H * SLANT / 2, 0)
+        else:
+            p.translate(DIGIT_H * SLANT, 0)
+            p.shear(-SLANT, 0)
 
+        lit, unlit = self.glyph_paths(now)
+        vfd = self.style_name != "led"
+        self.fill_shapes(p, unlit, VFD_UNLIT if vfd else UNLIT)
+        if vfd:
+            self.paint_vfd(p, lit, scale)
+        else:
+            self.fill_shapes(p, lit, LIT)
+
+    @staticmethod
+    def fill_shapes(p, path, color):
+        """Like fillPath, but one shape at a time: much faster on large screens."""
+        p.save()
+        polygons = path.toSubpathPolygons(p.worldTransform())
+        p.resetTransform()
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(color)
+        for polygon in polygons:
+            p.drawPolygon(polygon)
+        p.restore()
+
+    def window_shape(self):
+        """The window outline: rounded, but only when nothing else frames it."""
+        rect, path = QRectF(self.rect()), QPainterPath()
+        if self.title_bar or self.isFullScreen() or self.isMaximized():
+            path.addRect(rect)
+        else:
+            radius = min(CORNER_RADIUS, self.height() / 4)
+            path.addRoundedRect(rect, radius, radius)
+        return path
+
+    def glyph_paths(self, now):
+        """The lit and unlit parts of the whole display, in abstract units."""
+        if self.style_name in DOT_STYLES:
+            return self.dot_paths(now)
+        vfd = self.style_name == "vfd"
+        lit, unlit = QPainterPath(), QPainterPath()
+        shapes = VFD_SHAPES if vfd else SHAPES
+        x = 0.0
         for char in self.time_text(now):
             if char == ":":
-                p.setBrush(LIT)
                 for y in (DIGIT_H * 0.32, DIGIT_H * 0.68):
-                    p.drawEllipse(QPointF(COLON_W / 2, y), THICK / 2, THICK / 2)
-                p.translate(COLON_W + DIGIT_GAP, 0)
+                    dot = QRectF(x + (COLON_W - THICK) / 2, y - THICK / 2, THICK, THICK)
+                    if vfd:
+                        lit.addRect(dot.adjusted(0.2, 0.2, -0.2, -0.2))
+                    else:
+                        lit.addEllipse(dot)
+                x += COLON_W + DIGIT_GAP
             else:
-                for name, shape in SHAPES.items():
-                    p.setBrush(LIT if name in SEGMENTS[char] else UNLIT)
-                    p.drawPolygon(shape)
-                p.translate(DIGIT_W + DIGIT_GAP, 0)
+                for name, shape in shapes.items():
+                    path = lit if name in SEGMENTS[char] else unlit
+                    path.addPolygon(shape.translated(x, 0))
+                    path.closeSubpath()
+                x += DIGIT_W + DIGIT_GAP
 
         if not self.use_24h:  # PM indicator dot, lower right of the last digit
-            p.setBrush(LIT if now.hour >= 12 else UNLIT)
-            p.drawEllipse(QRectF(PM_GAP - DIGIT_GAP, DIGIT_H - PM_DOT, PM_DOT, PM_DOT))
+            path = lit if now.hour >= 12 else unlit
+            path.addEllipse(QRectF(x + PM_GAP - DIGIT_GAP, DIGIT_H - PM_DOT, PM_DOT, PM_DOT))
+        return lit, unlit
+
+    def dot_paths(self, now):
+        lit, unlit = QPainterPath(), QPainterPath()
+
+        round_dots = self.style_name == "vfd-round"
+        # Round dots are true circles, evenly spaced both ways, so the
+        # characters are a little shorter and centred vertically.
+        height = DOT_W if round_dots else DOT_H
+        top = (DIGIT_H - 7 * height - 6 * DOT_GAP) / 2
+
+        def dot(on, x, row):
+            path = lit if on else unlit
+            rect = QRectF(x, top + row * (height + DOT_GAP), DOT_W, height)
+            if round_dots:
+                path.addEllipse(rect.adjusted(-0.08, -0.08, 0.08, 0.08))
+            else:
+                path.addRect(rect)
+
+        x = 0.0
+        for char in self.time_text(now):
+            if char == ":":
+                for row in (2, 4):
+                    dot(True, x + (COLON_W - DOT_W) / 2, row)
+                x += COLON_W + DIGIT_GAP
+            else:
+                for row, bits in enumerate(DOT_FONT[char].split()):
+                    for col, bit in enumerate(bits):
+                        dot(bit == "1", x + col * (DOT_W + DOT_GAP), row)
+                x += DIGIT_W + DIGIT_GAP
+
+        if not self.use_24h:  # PM indicator
+            dot(now.hour >= 12, x + PM_GAP - DIGIT_GAP, 6)
+        return lit, unlit
+
+    def paint_vfd(self, p, lit, scale):
+        # Soft glow: wide, faint outlines stacked under the segments.
+        # It is soft anyway, so large clocks draw it at reduced resolution and
+        # scale it up, which is many times faster.
+        shrink = max(1.0, scale / 8)
+        image = QImage(max(1, round(self.width() / shrink)), max(1, round(self.height() / shrink)),
+                       QImage.Format.Format_ARGB32_Premultiplied)
+        image.fill(0)
+        g = QPainter(image)
+        g.setRenderHint(QPainter.RenderHint.Antialiasing)
+        g.scale(image.width() / self.width(), image.height() / self.height())
+        g.setTransform(p.worldTransform(), True)
+        glow = QColor(VFD_GLOW)
+        dots = self.style_name in DOT_STYLES
+        layers = [(4.2, 10), (3.2, 14), (2.3, 20), (1.5, 30), (0.8, 50)]
+        if dots:  # keep the gaps between dots dark enough to see
+            layers = [(4.2, 10), (3.0, 14), (1.8, 20), (0.8, 25)]
+        for width, alpha in layers:
+            glow.setAlpha(round(alpha * GLOW_STRENGTH))
+            g.strokePath(lit, QPen(glow, width, Qt.PenStyle.SolidLine,
+                                   Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        g.end()
+        p.save()
+        p.resetTransform()
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        p.drawImage(QRectF(self.rect()), image)
+        p.restore()
+        self.fill_shapes(p, lit, VFD_LIT)
+
+        # The fine control grid in front of the segments. Skipped when the
+        # clock is too small for the lines to be drawn cleanly.
+        pitch = 0.5
+        if not dots and pitch * scale >= 4:
+            p.save()
+            p.setClipPath(lit)
+            p.setPen(QPen(QColor(0, 40, 40, 80), 0.12))
+            for i in range(1, round(DIGIT_H / pitch)):
+                p.drawLine(QPointF(-5, i * pitch), QPointF(self.content_size()[0] + 5, i * pitch))
+            p.restore()
 
 
 def main():
