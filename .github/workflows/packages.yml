@@ -1,0 +1,152 @@
+name: Packages
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # Tag v1.2.3 builds version 1.2.3; anything else is a 0.0.0 test build.
+  LED_CLOCK_VERSION: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'v0.0.0' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: echo "LED_CLOCK_VERSION=${LED_CLOCK_VERSION#v}" >> "$GITHUB_ENV"
+      - run: sudo apt-get update && sudo apt-get install -y rpm
+      - run: packaging/build.sh "$LED_CLOCK_VERSION"
+      - name: Install the deb and take a screenshot
+        run: |
+          sudo apt-get install -y --no-install-recommends "./dist/led-clock_${LED_CLOCK_VERSION}_all.deb"
+          QT_QPA_PLATFORM=offscreen led-clock --screenshot linux.png
+      - uses: actions/upload-artifact@v7
+        with:
+          name: packages-linux
+          path: |
+            dist/*.deb
+            dist/*.rpm
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: screenshot-linux
+          path: linux.png
+          if-no-files-found: error
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: echo "LED_CLOCK_VERSION=${LED_CLOCK_VERSION#v}" >> "$GITHUB_ENV"
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install -r packaging/requirements.txt
+      - run: pyinstaller --noconfirm packaging/pyinstaller.spec
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DVersion=$env:LED_CLOCK_VERSION" packaging\led-clock.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Install it and take a screenshot
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          $setup = "dist\led-clock-$env:LED_CLOCK_VERSION-windows-x64-setup.exe"
+          $p = Start-Process $setup "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART" -Wait -PassThru
+          if ($p.ExitCode) { throw "Installer failed: $($p.ExitCode)" }
+          $app = "$env:LOCALAPPDATA\Programs\LED Clock\led-clock.exe"
+          $p = Start-Process $app "--screenshot windows.png" -Wait -PassThru
+          if ($p.ExitCode) { throw "Clock failed: $($p.ExitCode)" }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: packages-windows
+          path: dist/*-setup.exe
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: screenshot-windows
+          path: windows.png
+          if-no-files-found: error
+
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x86_64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    env:
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: echo "LED_CLOCK_VERSION=${LED_CLOCK_VERSION#v}" >> "$GITHUB_ENV"
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install -r packaging/requirements.txt
+      - run: pyinstaller --noconfirm packaging/pyinstaller.spec
+      - name: Build the disk image
+        run: |
+          mkdir build/dmg
+          cp -R "dist/LED Clock.app" build/dmg/
+          ln -s /Applications build/dmg/Applications
+          hdiutil create -volname "LED Clock" -srcfolder build/dmg -format UDZO \
+            "dist/led-clock-$LED_CLOCK_VERSION-macos-$ARCH.dmg"
+      - name: Open it and take a screenshot
+        timeout-minutes: 5
+        run: |
+          hdiutil attach -nobrowse -mountpoint build/mnt "dist/led-clock-$LED_CLOCK_VERSION-macos-$ARCH.dmg"
+          codesign --verify --deep --strict "build/mnt/LED Clock.app"
+          test "$(lipo -archs "build/mnt/LED Clock.app/Contents/MacOS/led-clock")" = "$ARCH"
+          "build/mnt/LED Clock.app/Contents/MacOS/led-clock" --screenshot "macos-$ARCH.png"
+          hdiutil detach build/mnt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: packages-macos-${{ matrix.arch }}
+          path: dist/*.dmg
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: screenshot-macos-${{ matrix.arch }}
+          path: macos-*.png
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, windows, macos]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: packages-*
+          path: dist
+          merge-multiple: true
+      - name: Attach the packages to a draft release
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 ||
+            gh release create "$TAG" --draft --verify-tag --title "LED Clock ${TAG#v}" --generate-notes
+          gh release upload "$TAG" dist/* --clobber

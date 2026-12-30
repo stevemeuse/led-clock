@@ -1,0 +1,4 @@
+# Used to build the Windows and macOS packages.
+pillow
+pyinstaller==6.22.3
+PyQt6==6.12.2

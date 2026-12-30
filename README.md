@@ -1,6 +1,6 @@
 # LED Clock
 
-A simple desktop clock for Linux: glowing digits on a black background, showing your local system time. Choose from five styles: red seven-segment LED, blue-green VFD (vacuum fluorescent display) segments, VFD dot matrix with square or round dots, or orange nixie tubes.
+A simple desktop clock for Linux, Windows and macOS: glowing digits on a black background, showing your local system time. Choose from five styles: red seven-segment LED, blue-green VFD (vacuum fluorescent display) segments, VFD dot matrix with square or round dots, or orange nixie tubes.
 
 ![24-hour time with seconds](screenshots/24-hour-seconds.png)
 
@@ -33,7 +33,11 @@ Fullscreen:
 
 ## Install
 
-Download the package for your system from the [latest release](https://github.com/stevemeuse/led-clock/releases/latest), then install it from the folder you downloaded it to. PyQt6 is installed automatically.
+Download the package for your system from the [latest release](https://github.com/stevemeuse/led-clock/releases/latest).
+
+### Linux
+
+Install the package from the folder you downloaded it to. PyQt6 is installed automatically.
 
 **Debian, Ubuntu, Linux Mint:**
 
@@ -54,6 +58,18 @@ sudo zypper install --allow-unsigned-rpm ./led-clock-*.noarch.rpm
 ```
 
 Then open **LED Clock** from your applications menu, or run `led-clock`.
+
+### Windows
+
+Run `led-clock-*-windows-x64-setup.exe`, then open **LED Clock** from the Start menu. It installs for your user only and doesn't need administrator rights.
+
+The installer is not signed, so Windows may warn you about it. To continue, choose **More info**, then **Run anyway**.
+
+### macOS
+
+Needs macOS 14 or later. Open the `.dmg` for your Mac (`arm64` for Apple silicon, `x86_64` for Intel) and drag **LED Clock** to **Applications**.
+
+The app is not notarized by Apple, so macOS blocks it the first time. Try to open it once, then go to **System Settings > Privacy & Security** and choose **Open Anyway**.
 
 ### From source
 
@@ -88,13 +104,13 @@ The right-click menu has all of these too. With the title bar off, drag anywhere
 
 In 12-hour mode, the dot at the lower right lights up for PM.
 
-The hourly time signal is off by default. It copies the Canadian shortwave time station CHU, which signed off in 2026: a short tick on each of the last nine seconds of the hour, then a one-second 1000 Hz tone that starts on the hour. To hear it at any time, choose **Play time signal now** from the right-click menu. It needs `pw-play`, `paplay` or `aplay`, and most desktops already have at least one.
+The hourly time signal is off by default. It copies the Canadian shortwave time station CHU, which signed off in 2026: a short tick on each of the last nine seconds of the hour, then a one-second 1000 Hz tone that starts on the hour. To hear it at any time, choose **Play time signal now** from the right-click menu. On Linux it needs `pw-play`, `paplay` or `aplay`, and most desktops already have at least one.
 
 Your window size, position and settings are remembered between launches.
 
 ## Tested on
 
-The Cinnamon desktop on X11. Other desktops and Wayland are untested.
+The Cinnamon desktop on X11. Other desktops and Wayland are untested. The Windows and macOS packages are built and started automatically, but have not been used day to day.
 
 ## Building the packages
 
@@ -102,7 +118,9 @@ The Cinnamon desktop on X11. Other desktops and Wayland are untested.
 packaging/build.sh 1.0.0
 ```
 
-This needs `dpkg-deb` and `rpmbuild`, and puts both packages in `dist/`.
+This builds the Linux packages. It needs `dpkg-deb` and `rpmbuild`, and puts both packages in `dist/`.
+
+GitHub Actions builds the packages for Linux, Windows and macOS on every push to `main` and every pull request. Pushing a tag such as `v1.2.3` also creates a draft release with all of them attached, ready for you to add notes and publish.
 
 ## License
 
