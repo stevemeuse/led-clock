@@ -79,6 +79,7 @@ You can also run it directly with `python3 led_clock.py`.
 | 12-hour or 24-hour time | `T` |
 | Next style (red LED, VFD segments, VFD dot matrix, round dot matrix, nixie tubes) | `V` |
 | VFD and nixie glow: off, low, medium or high | `G` |
+| Hourly time signal on or off | `H` |
 | Title bar on or off | `B` |
 | Always on top | `A` |
 | Quit | `Q` |
@@ -86,6 +87,8 @@ You can also run it directly with `python3 led_clock.py`.
 The right-click menu has all of these too. With the title bar off, drag anywhere on the clock to move it.
 
 In 12-hour mode, the dot at the lower right lights up for PM.
+
+The hourly time signal is off by default. It copies the Canadian shortwave time station CHU, which signed off in 2026: a short tick on each of the last nine seconds of the hour, then a one-second 1000 Hz tone that starts on the hour. To hear it at any time, choose **Play time signal now** from the right-click menu. It needs `pw-play`, `paplay` or `aplay`, and most desktops already have at least one.
 
 Your window size, position and settings are remembered between launches.
 

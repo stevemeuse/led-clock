@@ -2,12 +2,16 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 stevemeuse
 """A desktop clock in red LED, VFD or nixie tube style. Shows local system time."""
+import array
+import math
 import signal
 import sys
+import wave
 from datetime import datetime
 from pathlib import Path
 
-from PyQt6.QtCore import QPoint, QPointF, QRect, QRectF, QSettings, QSize, Qt, QTimer
+from PyQt6.QtCore import (QPoint, QPointF, QProcess, QRect, QRectF, QSettings, QSize, QStandardPaths, Qt,
+                          QTemporaryDir, QTimer)
 from PyQt6.QtGui import QAction, QActionGroup, QColor, QIcon, QImage, QKeySequence, QLinearGradient, QPainter, QPainterPath, QPen, QPolygonF
 from PyQt6.QtWidgets import QApplication, QMenu, QWidget
 
@@ -152,6 +156,31 @@ STYLES = {
 DOT_STYLES = ("vfd-dots", "vfd-round")
 UPRIGHT_STYLES = DOT_STYLES + ("nixie",)
 
+# The hourly signal follows the Canadian time station CHU, on the air until
+# 2026: a 10 ms tick of 1000 Hz tone on each of seconds 51 to 59, then a tone
+# one second long that starts exactly on the hour.
+SIGNAL_START = 51  # seconds past the 59th minute
+SIGNAL_TONE, SIGNAL_RATE, SIGNAL_VOLUME = 1000, 48000, 0.4
+SOUND_PLAYERS = ("pw-play", "paplay", "aplay")
+
+
+def write_time_signal(path):
+    ticks = 60 - SIGNAL_START
+    # A little silence at the end keeps players from clipping the long tone.
+    samples = array.array("h", bytes(2 * round((ticks + 1.3) * SIGNAL_RATE)))
+    for second in range(ticks + 1):
+        length = 1.0 if second == ticks else 0.01
+        for i in range(round(length * SIGNAL_RATE)):
+            samples[second * SIGNAL_RATE + i] = round(
+                32767 * SIGNAL_VOLUME * math.sin(2 * math.pi * SIGNAL_TONE * i / SIGNAL_RATE))
+    if sys.byteorder == "big":
+        samples.byteswap()
+    with wave.open(path, "wb") as out:
+        out.setnchannels(1)
+        out.setsampwidth(2)
+        out.setframerate(SIGNAL_RATE)
+        out.writeframes(samples.tobytes())
+
 
 class LedClock(QWidget):
     def __init__(self):
@@ -168,6 +197,10 @@ class LedClock(QWidget):
             self.glow = "low"
         self.title_bar = self.settings.value("title_bar", True, type=bool)
         self.on_top = self.settings.value("on_top", False, type=bool)
+        self.hourly_signal = self.settings.value("hourly_signal", False, type=bool)
+        self.sound_player = next(filter(None, map(QStandardPaths.findExecutable, SOUND_PLAYERS)), None)
+        self.sound_dir = None
+        self.sound = QProcess(self)
         self.setWindowFlags(self.wanted_flags())
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)  # for round corners
         self.setMinimumSize(MIN_WIDTH, 40)
@@ -184,6 +217,13 @@ class LedClock(QWidget):
         self._action("Title bar", self.set_title_bar, ["B"], self.title_bar)
         self._action("Always on top", self.set_on_top, ["A"], self.on_top)
         self._style_menu()
+        self.menu.addSeparator()
+        hourly = self._action("Hourly time signal", self.set_hourly_signal, ["H"], self.hourly_signal)
+        test = self._action("Play time signal now", self.play_signal, [])
+        if not self.sound_player:
+            for action in (hourly, test):
+                action.setEnabled(False)
+                action.setText(action.text() + " (needs " + ", ".join(SOUND_PLAYERS) + ")")
         self.menu.addSeparator()
         self._action("Quit", self.close, ["Q", "Ctrl+Q"])
 
@@ -214,6 +254,7 @@ class LedClock(QWidget):
             action.triggered.connect(lambda _=False: slot())
         self.addAction(action)
         (menu or self.menu).addAction(action)
+        return action
 
     def _style_menu(self):
         self.style_actions = self._choice_menu(
@@ -240,6 +281,9 @@ class LedClock(QWidget):
 
     # --- time ---
     def tick(self):
+        now = datetime.now()
+        if self.hourly_signal and (now.minute, now.second) == (59, SIGNAL_START):
+            self.play_signal()
         self.update()
         # Re-align to the next second each time so the display never drifts.
         self.timer.start(1001 - datetime.now().microsecond // 1000)
@@ -249,6 +293,27 @@ class LedClock(QWidget):
         text = f"{hour:02d}" if self.use_24h else f"{hour:2d}"
         text += f":{now.minute:02d}"
         return text + (f":{now.second:02d}" if self.show_seconds else "")
+
+    # --- hourly time signal ---
+    def set_hourly_signal(self, on):
+        self.hourly_signal = on
+        self.settings.setValue("hourly_signal", on)
+        if not on:
+            self.stop_signal()
+
+    def play_signal(self):
+        if not self.sound_player:
+            return
+        self.stop_signal()
+        if self.sound_dir is None:
+            self.sound_dir = QTemporaryDir()  # deleted when the clock quits
+            write_time_signal(self.sound_dir.filePath("signal.wav"))
+        self.sound.start(self.sound_player, [self.sound_dir.filePath("signal.wav")])
+
+    def stop_signal(self):
+        if self.sound.state() != QProcess.ProcessState.NotRunning:
+            self.sound.kill()
+            self.sound.waitForFinished(500)
 
     # --- sizing ---
     def content_size(self):
@@ -454,6 +519,7 @@ class LedClock(QWidget):
     def closeEvent(self, event):
         self.save_timer.stop()
         self.save_geometry()
+        self.stop_signal()
         super().closeEvent(event)
 
     def moveEvent(self, event):

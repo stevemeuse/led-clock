@@ -52,6 +52,7 @@ Section: utils
 Priority: optional
 Architecture: all
 Depends: python3, python3-pyqt6
+Recommends: pipewire-bin | pulseaudio-utils | alsa-utils
 Installed-Size: $(du -sk "$stage/usr" | cut -f1)
 Maintainer: stevemeuse <18747184+stevemeuse@users.noreply.github.com>
 Homepage: https://github.com/stevemeuse/led-clock

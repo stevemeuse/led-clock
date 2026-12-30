@@ -16,6 +16,8 @@ AutoReqProv:    no
 Requires:       python3
 # Fedora and openSUSE spell the package name differently.
 Requires:       (python3-pyqt6 or python3-pyqt6-base or python3-PyQt6)
+# Any one of these can play the hourly time signal.
+Recommends:     (pipewire-utils or pipewire-tools or pulseaudio-utils or alsa-utils)
 
 %description
 A simple desktop clock showing local system time, in a red seven-segment
