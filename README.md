@@ -56,6 +56,7 @@ You can also run it directly with `python3 led_clock.py`.
 | Show or hide seconds | `S` |
 | 12-hour or 24-hour time | `T` |
 | Next style (red LED, VFD segments, VFD dot matrix, round dot matrix) | `V` |
+| VFD glow: off, low, medium or high | `G` |
 | Title bar on or off | `B` |
 | Always on top | `A` |
 | Quit | `Q` |

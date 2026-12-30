@@ -17,7 +17,7 @@ UNLIT = QColor("#1c0200")  # faint "off" segments, like a real display
 VFD_LIT = QColor("#5cffe0")
 VFD_UNLIT = QColor("#031513")
 VFD_GLOW = QColor("#00c8b4")
-GLOW_STRENGTH = 0.55  # 0 is no glow, 1 is strong
+GLOW_LEVELS = {"off": 0.0, "low": 0.3, "medium": 0.55, "high": 1.0}
 
 # All geometry is in abstract units and scaled to fit the window.
 DIGIT_W, DIGIT_H, THICK = 10.0, 18.0, 2.0
@@ -118,6 +118,9 @@ class LedClock(QWidget):
         self.style_name = self.settings.value("style", "led")
         if self.style_name not in STYLES:
             self.style_name = "led"
+        self.glow = self.settings.value("glow", "low")
+        if self.glow not in GLOW_LEVELS:
+            self.glow = "low"
         self.title_bar = self.settings.value("title_bar", True, type=bool)
         self.on_top = self.settings.value("on_top", False, type=bool)
         self.setWindowFlags(self.wanted_flags())
@@ -160,18 +163,27 @@ class LedClock(QWidget):
         (menu or self.menu).addAction(action)
 
     def _style_menu(self):
-        menu = self.menu.addMenu("Style")
+        self.style_actions = self._choice_menu(
+            "Style", STYLES, self.style_name, self.set_style, "Next style", self.next_style, "V")
+        self.glow_actions = self._choice_menu(
+            "VFD glow", {name: name.capitalize() for name in GLOW_LEVELS}, self.glow,
+            self.set_glow, "Next glow level", self.next_glow, "G")
+
+    def _choice_menu(self, title, choices, current, pick, next_text, next_slot, key):
+        """A submenu of radio items plus a "next" item with a shortcut."""
+        menu = self.menu.addMenu(title)
         group = QActionGroup(self)
-        self.style_actions = {}
-        for name, label in STYLES.items():
+        actions = {}
+        for name, label in choices.items():
             action = group.addAction(label)
             action.setCheckable(True)
-            action.setChecked(name == self.style_name)
-            action.triggered.connect(lambda _=False, n=name: self.set_style(n))
+            action.setChecked(name == current)
+            action.triggered.connect(lambda _=False, n=name: pick(n))
             menu.addAction(action)
-            self.style_actions[name] = action
+            actions[name] = action
         menu.addSeparator()
-        self._action("Next style", self.next_style, ["V"], menu=menu)
+        self._action(next_text, next_slot, [key], menu=menu)
+        return actions
 
     # --- time ---
     def tick(self):
@@ -249,6 +261,16 @@ class LedClock(QWidget):
     def next_style(self):
         names = list(STYLES)
         self.set_style(names[(names.index(self.style_name) + 1) % len(names)])
+
+    def set_glow(self, name):
+        self.glow = name
+        self.glow_actions[name].setChecked(True)
+        self.settings.setValue("glow", name)
+        self.update()
+
+    def next_glow(self):
+        names = list(GLOW_LEVELS)
+        self.set_glow(names[(names.index(self.glow) + 1) % len(names)])
 
     def set_title_bar(self, on):
         self.title_bar = on
@@ -475,7 +497,7 @@ class LedClock(QWidget):
             dot(now.hour >= 12, x + PM_GAP - DIGIT_GAP, 6)
         return lit, unlit
 
-    def paint_vfd(self, p, lit, scale):
+    def paint_glow(self, p, lit, scale):
         # Soft glow: wide, faint outlines stacked under the segments.
         # It is soft anyway, so large clocks draw it at reduced resolution and
         # scale it up, which is many times faster.
@@ -488,12 +510,11 @@ class LedClock(QWidget):
         g.scale(image.width() / self.width(), image.height() / self.height())
         g.setTransform(p.worldTransform(), True)
         glow = QColor(VFD_GLOW)
-        dots = self.style_name in DOT_STYLES
         layers = [(4.2, 10), (3.2, 14), (2.3, 20), (1.5, 30), (0.8, 50)]
-        if dots:  # keep the gaps between dots dark enough to see
+        if self.style_name in DOT_STYLES:  # keep the gaps between dots dark enough to see
             layers = [(4.2, 10), (3.0, 14), (1.8, 20), (0.8, 25)]
         for width, alpha in layers:
-            glow.setAlpha(round(alpha * GLOW_STRENGTH))
+            glow.setAlpha(round(alpha * GLOW_LEVELS[self.glow]))
             g.strokePath(lit, QPen(glow, width, Qt.PenStyle.SolidLine,
                                    Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
         g.end()
@@ -502,12 +523,16 @@ class LedClock(QWidget):
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         p.drawImage(QRectF(self.rect()), image)
         p.restore()
+
+    def paint_vfd(self, p, lit, scale):
+        if GLOW_LEVELS[self.glow]:
+            self.paint_glow(p, lit, scale)
         self.fill_shapes(p, lit, VFD_LIT)
 
         # The fine control grid in front of the segments. Skipped when the
         # clock is too small for the lines to be drawn cleanly.
         pitch = 0.5
-        if not dots and pitch * scale >= 4:
+        if self.style_name not in DOT_STYLES and pitch * scale >= 4:
             p.save()
             p.setClipPath(lit)
             p.setPen(QPen(QColor(0, 40, 40, 80), 0.12))
