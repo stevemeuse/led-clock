@@ -55,9 +55,10 @@ Depends: python3, python3-pyqt6
 Installed-Size: $(du -sk "$stage/usr" | cut -f1)
 Maintainer: stevemeuse <18747184+stevemeuse@users.noreply.github.com>
 Homepage: https://github.com/stevemeuse/led-clock
-Description: Desktop clock in LED and VFD styles
+Description: Desktop clock in LED, VFD and nixie tube styles
  A simple desktop clock showing local system time, in a red seven-segment
- LED style or blue-green vacuum fluorescent display (VFD) styles.
+ LED style, blue-green vacuum fluorescent display (VFD) styles or orange
+ nixie tubes.
 END
 dpkg-deb --root-owner-group -Zxz --build "$stage" "$root/dist/led-clock_${version}_all.deb"
 ls -l "$root/dist"

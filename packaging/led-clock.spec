@@ -7,7 +7,7 @@
 Name:           led-clock
 Version:        %{version}
 Release:        1
-Summary:        Desktop clock in LED and VFD styles
+Summary:        Desktop clock in LED, VFD and nixie tube styles
 License:        GPL-3.0-or-later
 URL:            https://github.com/stevemeuse/led-clock
 Group:          Amusements/Graphics
@@ -19,7 +19,8 @@ Requires:       (python3-pyqt6 or python3-pyqt6-base or python3-PyQt6)
 
 %description
 A simple desktop clock showing local system time, in a red seven-segment
-LED style or blue-green vacuum fluorescent display (VFD) styles.
+LED style, blue-green vacuum fluorescent display (VFD) styles or orange
+nixie tubes.
 
 %install
 cp -a %{stage}/. %{buildroot}/

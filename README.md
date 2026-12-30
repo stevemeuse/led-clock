@@ -1,6 +1,6 @@
 # LED Clock
 
-A simple desktop clock for Linux: glowing digits on a black background, showing your local system time. Choose from four styles: red seven-segment LED, blue-green VFD (vacuum fluorescent display) segments, or VFD dot matrix with square or round dots.
+A simple desktop clock for Linux: glowing digits on a black background, showing your local system time. Choose from five styles: red seven-segment LED, blue-green VFD (vacuum fluorescent display) segments, VFD dot matrix with square or round dots, or orange nixie tubes.
 
 ![24-hour time with seconds](screenshots/24-hour-seconds.png)
 
@@ -22,6 +22,10 @@ VFD dot matrix:
 VFD dot matrix, round:
 
 ![The clock in blue-green VFD dot matrix style with round dots](screenshots/vfd-round.png)
+
+Nixie tubes:
+
+![The clock in orange nixie tube style](screenshots/nixie.png)
 
 Fullscreen:
 
@@ -73,8 +77,8 @@ You can also run it directly with `python3 led_clock.py`.
 | Fullscreen | `F`, `F11` or double-click; `Esc` exits |
 | Show or hide seconds | `S` |
 | 12-hour or 24-hour time | `T` |
-| Next style (red LED, VFD segments, VFD dot matrix, round dot matrix) | `V` |
-| VFD glow: off, low, medium or high | `G` |
+| Next style (red LED, VFD segments, VFD dot matrix, round dot matrix, nixie tubes) | `V` |
+| VFD and nixie glow: off, low, medium or high | `G` |
 | Title bar on or off | `B` |
 | Always on top | `A` |
 | Quit | `Q` |
